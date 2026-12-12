@@ -1,7 +1,6 @@
 # edit-page-userscript
 
 一个 Tampermonkey（油猴）用户脚本，把任意网页当成文档来改：**直接改文字、换图片、删掉干扰元素，然后干净地截图**。
-灵感来自 [editpage.henriz.dev](https://editpage.henriz.dev/zh/) 的「编辑文字」功能，这里做成了可在任意网页使用的用户脚本。
 
 所有修改都只发生在当前标签页，**刷新页面即还原**，不会真的改动网站。
 
