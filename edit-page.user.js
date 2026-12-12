@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页文字直接编辑 · Edit Page 复刻
 // @namespace    workbuddy.editpage
-// @version      1.5.0
+// @version      1.6.0
 // @description  点击网页文字原位编辑、点图片可替换、点选移除干扰元素，改动可保存成快照、下次打开页面一键导入；支持视窗/整页截图、撤销重做、选区格式。Alt+Shift+E 开关。
 // @author       WorkBuddy
 // @match        *://*/*
@@ -9,6 +9,7 @@
 // @grant        GM_addStyle
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @grant        GM_deleteValue
 // @grant        GM_registerMenuCommand
 // @noframes
 // ==/UserScript==
@@ -26,7 +27,16 @@
   var SNAP_PREFIX = 'snap:';
   var SNAP_INDEX_KEY = 'snap-index';
   var SNAP_AUTO_KEY = 'snap-auto';
+  var SNAP_IGNORE_KEY = 'snap-ignore';
   var SNAP_MAX_CHARS = 3000000;
+  // 快照匹配时默认忽略的 URL 参数（缓存击穿 / 埋点类，每次刷新都会变）
+  var NOISE_PARAMS = {
+    trnd: 1, rnd: 1, rand: 1, random: 1, nonce: 1, nocache: 1, cachebust: 1, cachebuster: 1,
+    ts: 1, timestamp: 1, time: 1, _t: 1, _dc: 1, _ts: 1, refresh: 1,
+    gclid: 1, fbclid: 1, msclkid: 1, yclid: 1, dclid: 1, igshid: 1, twclid: 1, spm: 1
+  };
+  // 名字太通用，只有值是纯数字时才当作时间戳忽略
+  var NUMERIC_NOISE = { t: 1, cb: 1, callback: 1, _: 1, r: 1 };
   var INLINE = {
     SPAN: 1, A: 1, B: 1, STRONG: 1, I: 1, EM: 1, U: 1, S: 1, STRIKE: 1,
     SMALL: 1, CODE: 1, BR: 1, SUB: 1, SUP: 1, MARK: 1, Q: 1, TIME: 1,
@@ -50,7 +60,7 @@
     selEl: null, lastRange: null,
     uiHidden: false, unhideTimer: null, launcherHidden: false,
     autoHideSeconds: AUTO_HIDE_DEFAULT,
-    snapAuto: false, snapTip: true,
+    snapAuto: false, snapTip: true, snapIgnore: [],
     handlers: [], observer: null, markTimer: null, drag: null,
     els: {
       launcher: null, hist: null, fmt: null, toast: null, settings: null, image: null,
@@ -74,6 +84,14 @@
       var raw = localStorage.getItem('ep-us-' + key);
       return raw ? JSON.parse(raw) : fallback;
     } catch (e) { return fallback; }
+  }
+  function unstore(key) {
+    try {
+      if (typeof GM_deleteValue === 'function') { GM_deleteValue(key); return; }
+      localStorage.removeItem('ep-us-' + key);
+    } catch (e) {
+      try { store(key, ''); } catch (e2) {}
+    }
   }
   function on(target, type, fn, capture) {
     target.addEventListener(type, fn, capture);
@@ -152,7 +170,11 @@
     'font:12px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;letter-spacing:normal}',
     '#ep-snap.show{display:block}',
     '#ep-snap h5{margin:0 0 4px;font-size:13px;font-weight:700;line-height:1.4}',
-    '#ep-snap .ep-snp-sub{color:#6b7280;font-size:11px;line-height:1.5;margin:0 0 9px}',
+    '#ep-snap .ep-snp-sub{color:#6b7280;font-size:11px;line-height:1.5;margin:0 0 6px}',
+    '#ep-snap .ep-snp-rule{color:#9ca3af;font-size:10px;line-height:1.45;margin:0 0 9px;cursor:pointer;',
+    'border-bottom:1px dashed #e5e7eb;padding-bottom:6px}',
+    '#ep-snap .ep-snp-rule:hover{color:#6b7280}',
+    '#ep-snap .ep-snp-rule b{color:#6b7280;font-weight:600}',
     '#ep-snap .ep-snp-now{margin:0 0 8px;color:#374151}',
     '#ep-snap .ep-snp-now b{color:#111827;font-weight:700}',
     '#ep-snap .ep-snp-actions{display:flex;gap:6px;margin:0 0 4px}',
@@ -871,8 +893,93 @@
 
   /* ================= 保存 / 导入本页修改 ================= */
 
-  function pageKey() {
+  function rawPageKey() {
     return location.origin + location.pathname + location.search;
+  }
+
+  /* —— URL 归一化：忽略每次刷新都会变的跟踪 / 缓存参数 —— */
+
+  function looksLikeStamp(v) {
+    if (!/^\d{13}$/.test(v)) return false;
+    var n = parseInt(v, 10);
+    return n >= 978307200000 && n <= 4102444800000; // 2001–2100 的毫秒时间戳
+  }
+
+  function isNoiseParam(name, val) {
+    if (!name) return false;
+    var n = String(name).toLowerCase();
+    var v = String(val == null ? '' : val);
+    if (NOISE_PARAMS[n]) return true;
+    if (n.indexOf('utm_') === 0) return true;
+    if (NUMERIC_NOISE[n] && /^\d{5,}$/.test(v)) return true;
+    if (looksLikeStamp(v)) return true;
+    for (var i = 0; i < S.snapIgnore.length; i++) {
+      var pat = S.snapIgnore[i];
+      if (!pat) continue;
+      if (pat.charAt(pat.length - 1) === '*') {
+        if (n.indexOf(pat.slice(0, -1)) === 0) return true;
+      } else if (n === pat) return true;
+    }
+    return false;
+  }
+
+  function filterQuery(q) {
+    var raw = String(q || '');
+    if (raw.charAt(0) === '?') raw = raw.slice(1);
+    if (!raw) return '';
+    var parts = raw.split('&'), keep = [];
+    for (var i = 0; i < parts.length; i++) {
+      var pair = parts[i];
+      if (!pair) continue;
+      var eq = pair.indexOf('=');
+      var rawName = eq === -1 ? pair : pair.slice(0, eq);
+      var rawVal = eq === -1 ? '' : pair.slice(eq + 1);
+      var name = rawName, val = rawVal;
+      try { name = decodeURIComponent(rawName.replace(/\+/g, ' ')); } catch (e) {}
+      try { val = decodeURIComponent(rawVal.replace(/\+/g, ' ')); } catch (e) {}
+      if (isNoiseParam(name, val)) continue;
+      keep.push(pair);
+    }
+    if (!keep.length) return '';
+    keep.sort();
+    return '?' + keep.join('&');
+  }
+
+  function normKeyStr(key) {
+    var k = String(key || '');
+    var m = /^([a-z][a-z0-9+.\-]*:\/\/[^/?#]*)([^?#]*)(\?.*)?$/i.exec(k);
+    if (!m) return k;
+    return m[1] + (m[2] || '') + filterQuery(m[3] || '');
+  }
+
+  function pageKey() {
+    return normKeyStr(rawPageKey());
+  }
+
+  function snapIgnoreList() {
+    var arr = load(SNAP_IGNORE_KEY, []);
+    var out = [];
+    if (Object.prototype.toString.call(arr) !== '[object Array]') return out;
+    for (var i = 0; i < arr.length; i++) {
+      var v = String(arr[i] || '').trim().toLowerCase();
+      if (v) out.push(v);
+    }
+    return out;
+  }
+
+  function editSnapIgnore() {
+    var msg = '导入快照时，URL 里这些参数会被忽略（逗号分隔，支持前缀 *）。\n\n默认已忽略：trnd、rnd、t、ts、utm_*、gclid 以及 13 位毫秒时间戳等。\n这里只需填你自己站点额外的参数名，留空表示只用默认列表。';
+    var v = window.prompt(msg, S.snapIgnore.join(','));
+    if (v === null) return;
+    var parts = String(v).split(/[,，\s]+/), out = [];
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i].trim().toLowerCase();
+      if (p && out.indexOf(p) === -1) out.push(p);
+    }
+    S.snapIgnore = out;
+    store(SNAP_IGNORE_KEY, out);
+    refreshSnapPanel();
+    toast(out.length ? '已设置：额外忽略 ' + out.length + ' 个参数' : '已恢复默认匹配规则');
   }
 
   function normText(s) {
@@ -989,23 +1096,67 @@
 
   function writeSnapIndex(arr) {
     arr.sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
-    if (arr.length > 60) arr = arr.slice(0, 60);
-    store(SNAP_INDEX_KEY, arr);
+    var out = [], seen = {};
+    for (var i = 0; i < arr.length; i++) {
+      var e = arr[i];
+      if (!e || !e.k || seen[e.k]) continue;
+      seen[e.k] = 1;
+      out.push(e);
+    }
+    if (out.length > 60) out = out.slice(0, 60);
+    store(SNAP_INDEX_KEY, out);
   }
 
   function upsertSnapIndex(snap) {
     var arr = readSnapIndex(), out = [];
     for (var i = 0; i < arr.length; i++) {
-      if (arr[i] && arr[i].k !== snap.k) out.push(arr[i]);
+      if (arr[i] && normKeyStr(arr[i].k) !== normKeyStr(snap.k)) out.push(arr[i]);
     }
     out.unshift({ k: snap.k, url: snap.url, title: snap.title, at: snap.at, n: snap.count });
     writeSnapIndex(out);
   }
 
-  function savedSnapshot() {
-    var snap = load(SNAP_PREFIX + pageKey(), null);
-    if (!snap || typeof snap !== 'object' || !snap.count) return null;
+  // 老快照的 key 里带着 ?trnd=… 之类的参数，读到时就地换成归一化 key
+  function migrateSnapshot(snap, oldKey) {
+    var nk = normKeyStr(oldKey);
+    if (!snap || nk === oldKey) return snap;
+    snap.k = nk;
+    store(SNAP_PREFIX + nk, snap);
+    unstore(SNAP_PREFIX + oldKey);
+    upsertSnapIndex(snap);
     return snap;
+  }
+
+  function savedSnapshot() {
+    var nk = pageKey(), raw = rawPageKey(), keys = [nk];
+    if (raw !== nk) keys.push(raw);
+    for (var i = 0; i < keys.length; i++) {
+      var snap = load(SNAP_PREFIX + keys[i], null);
+      if (!snap || typeof snap !== 'object' || !snap.count) continue;
+      if (keys[i] !== nk) snap = migrateSnapshot(snap, keys[i]);
+      return snap;
+    }
+    return null;
+  }
+
+  // 启动时把索引里带参数的老条目一次性搬家，避免「其他页面还有 N 个」里堆积重复项
+  function normalizeSnapIndex() {
+    var arr = readSnapIndex(), changed = false;
+    for (var i = 0; i < arr.length; i++) {
+      var e = arr[i];
+      if (!e || !e.k) continue;
+      var nk = normKeyStr(e.k);
+      if (nk === e.k) continue;
+      var snap = load(SNAP_PREFIX + e.k, null);
+      if (snap && typeof snap === 'object' && snap.count) {
+        snap.k = nk;
+        store(SNAP_PREFIX + nk, snap);
+        unstore(SNAP_PREFIX + e.k);
+      }
+      e.k = nk;
+      changed = true;
+    }
+    if (changed) writeSnapIndex(arr);
   }
 
   function saveSnapshot() {
@@ -1025,10 +1176,12 @@
   }
 
   function removeSnapshot(key) {
-    store(SNAP_PREFIX + key, '');
+    var nk = normKeyStr(key);
+    unstore(SNAP_PREFIX + key);
+    if (nk !== key) unstore(SNAP_PREFIX + nk);
     var arr = readSnapIndex(), out = [];
     for (var i = 0; i < arr.length; i++) {
-      if (arr[i] && arr[i].k !== key) out.push(arr[i]);
+      if (arr[i] && normKeyStr(arr[i].k) !== nk) out.push(arr[i]);
     }
     writeSnapIndex(out);
   }
@@ -1253,6 +1406,7 @@
     p.innerHTML =
       '<h5>保存 / 导入本页修改</h5>' +
       '<div class="ep-snp-sub">把当前改动存在本地，下次打开这个页面就能一键还原。</div>' +
+      '<div class="ep-snp-rule" data-snp="rule"></div>' +
       '<div class="ep-snp-now">当前改动 <b class="ep-snp-count">0</b> 处</div>' +
       '<div class="ep-snp-actions">' +
       '<button type="button" class="primary" data-snp="save">保存快照</button>' +
@@ -1272,6 +1426,8 @@
     S.els.snap = p;
 
     on(p, 'click', function (e) {
+      var ruleEl = e.target && e.target.closest ? e.target.closest('[data-snp="rule"]') : null;
+      if (ruleEl) { editSnapIgnore(); return; }
       var act = e.target && e.target.getAttribute ? e.target.getAttribute('data-snp') : null;
       if (!act && e.target.closest) {
         var b = e.target.closest('button[data-snp]');
@@ -1305,6 +1461,18 @@
     if (saveBtn) saveBtn.disabled = now.count === 0;
 
     var saved = savedSnapshot();
+    var rule = p.querySelector('.ep-snp-rule');
+    if (rule) {
+      rule.innerHTML = '匹配 <b>同域名 + 同路径</b>，已忽略 trnd / t / utm_* 等跟踪参数';
+      if (S.snapIgnore.length) {
+        var sp = document.createElement('span');
+        sp.textContent = '，外加 ' + S.snapIgnore.join('、');
+        rule.appendChild(sp);
+      }
+      var sp2 = document.createElement('span');
+      sp2.textContent = ' · 点击调整';
+      rule.appendChild(sp2);
+    }
     var meta = p.querySelector('.ep-snp-meta');
     var applyBtn = p.querySelector('[data-snp="apply"]');
     var delBtn = p.querySelector('[data-snp="delete"]');
@@ -1357,7 +1525,7 @@
   function wipeAllSnapshots() {
     var arr = readSnapIndex();
     for (var i = 0; i < arr.length; i++) {
-      if (arr[i] && arr[i].k) store(SNAP_PREFIX + arr[i].k, '');
+      if (arr[i] && arr[i].k) unstore(SNAP_PREFIX + arr[i].k);
     }
     store(SNAP_INDEX_KEY, []);
     hideSnapPrompt();
@@ -1973,10 +2141,12 @@
   }
 
   function undo() {
-    if (S.hIndex > 0) { commitBatch(); applyState(--S.hIndex); updateHist(); }
+    if (S.batch) commitBatch(); // 先把还在合并中的这次输入落库，否则刚打完字就按 Ctrl+Z 会没反应
+    if (S.hIndex > 0) { applyState(--S.hIndex); updateHist(); }
   }
   function redo() {
-    if (S.hIndex < S.history.length - 1) { commitBatch(); applyState(++S.hIndex); updateHist(); }
+    if (S.batch) commitBatch();
+    if (S.hIndex < S.history.length - 1) { applyState(++S.hIndex); updateHist(); }
   }
 
   function hideFmt() { if (S.els.fmt) S.els.fmt.style.display = 'none'; }
@@ -2461,6 +2631,8 @@
     var savedAuto = parseInt(load(AUTO_HIDE_KEY, AUTO_HIDE_DEFAULT), 10);
     S.autoHideSeconds = isNaN(savedAuto) ? AUTO_HIDE_DEFAULT : Math.max(0, Math.min(300, savedAuto));
     S.snapAuto = !!load(SNAP_AUTO_KEY, false);
+    S.snapIgnore = snapIgnoreList();
+    try { normalizeSnapIndex(); } catch (e) {}
     buildLauncher();
     applyLauncherPref();
     on(document, 'keydown', onKeyDown, true);
@@ -2522,6 +2694,7 @@
         GM_registerMenuCommand('撤销上一次修改', function () { if (S.built) undo(); });
         GM_registerMenuCommand('保存本页修改（快照）…（Alt+Shift+P）', openSnapPanel);
         GM_registerMenuCommand('导入本页已保存的修改', importSaved);
+        GM_registerMenuCommand('快照匹配：设置要忽略的 URL 参数…', editSnapIgnore);
         GM_registerMenuCommand('删除本页保存的修改', deleteSaved);
         GM_registerMenuCommand('打开页面时自动导入：开 / 关', function () {
           S.snapAuto = !S.snapAuto;
