@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>编辑文字功能复刻 · 直接修改网页文字</title>
+<style>
+  :root {
+    --ink: #1f2328;
+    --muted: #6b7280;
+    --line: #e7e2db;
+    --paper: #fbfaf8;
+    --accent: #c8553d;
+    --accent-soft: #f6e9e3;
+    --card: #ffffff;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: #faf8f5;
+    color: #20242a;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    line-height: 1.7;
+  }
+  a { color: inherit; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 28px; }
+
+  /* 顶部导航 */
+  .nav {
+    position: sticky; top: 0; z-index: 20;
+    background: rgba(250,248,245,.92); backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+  }
+  .nav-inner { display: flex; align-items: center; gap: 36px; height: 68px; }
+  .logo { font-weight: 800; font-size: 20px; letter-spacing: .5px; color: var(--accent); white-space: nowrap; }
+  .nav-links { display: flex; gap: 28px; font-size: 14px; color: var(--muted); }
+  .nav-links a { text-decoration: none; }
+  .nav-links a:hover { color: var(--ink); }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    border: 1px solid var(--ink); border-radius: 999px;
+    padding: 9px 22px; font-size: 14px; font-weight: 600;
+    text-decoration: none; cursor: pointer; background: transparent; color: var(--ink);
+  }
+  .btn-solid { background: var(--ink); color: #fff; }
+  .btn-accent { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .nav .btn { margin-left: auto; padding: 7px 18px; }
+
+  /* Hero */
+  .hero { padding: 76px 0 56px; }
+  .badge {
+    display: inline-block; padding: 5px 14px; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent);
+    font-size: 13px; font-weight: 700; letter-spacing: .5px;
+  }
+  .hero h1 { font-size: clamp(38px, 6vw, 64px); line-height: 1.18; margin: 22px 0 18px; letter-spacing: -1.5px; }
+  .hero p.lead { font-size: 18px; color: var(--muted); max-width: 620px; margin: 0 0 32px; }
+  .hero-actions { display: flex; gap: 12px; flex-wrap: wrap; }
+  .hero-actions .btn { padding: 12px 26px; font-size: 15px; }
+  .hero-visual {
+    margin-top: 48px; border-radius: 24px; overflow: hidden;
+    background: linear-gradient(135deg, #26312c, #55694f 55%, #b08b62);
+    min-height: 300px; display: flex; align-items: flex-end; padding: 34px;
+    box-shadow: 0 24px 60px rgba(26,34,29,.18);
+  }
+  .hero-visual p { color: rgba(255,255,255,.9); font-size: 24px; font-weight: 700; margin: 0; max-width: 480px; }
+
+  /* 通用区块 */
+  .section { padding: 64px 0; border-top: 1px solid var(--line); }
+  .section h2 { font-size: 32px; letter-spacing: -.5px; margin: 0 0 10px; }
+  .section .sub { color: var(--muted); margin: 0 0 34px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 18px;
+    padding: 26px; box-shadow: 0 8px 24px rgba(31,35,40,.04);
+  }
+  .card .num { color: var(--accent); font-weight: 800; font-size: 13px; letter-spacing: 1px; }
+  .card h3 { font-size: 19px; margin: 12px 0 8px; }
+  .card p { color: var(--muted); font-size: 14px; margin: 0; }
+  .stats { display: flex; gap: 56px; flex-wrap: wrap; margin-top: 42px; }
+  .stats strong { display: block; font-size: 30px; color: var(--accent); }
+  .stats span { font-size: 13px; color: var(--muted); }
+  .quote { border-left: 3px solid var(--accent); padding-left: 22px; margin: 0 0 26px; }
+  .quote p { font-size: 17px; margin: 0 0 6px; }
+  .quote span { font-size: 13px; color: var(--muted); }
+  details { border-bottom: 1px solid var(--line); padding: 14px 0; }
+  summary { cursor: pointer; font-weight: 600; }
+  details p { color: var(--muted); font-size: 14px; margin: 10px 0 2px; }
+  footer { padding: 34px 0 60px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+
+  /* 演示控制面板 */
+  .panel {
+    position: fixed; top: 84px; right: 22px; z-index: 50; width: 246px;
+    background: #fff; border: 1px solid var(--line); border-radius: 16px;
+    box-shadow: 0 16px 46px rgba(20,24,28,.14); padding: 16px;
+    font-size: 13px; line-height: 1.5;
+  }
+  .panel h4 { margin: 0 0 4px; font-size: 14px; }
+  .panel .tip { color: var(--muted); font-size: 12px; margin: 0 0 12px; }
+  .panel button.main {
+    width: 100%; border: 0; border-radius: 10px; padding: 10px 12px;
+    background: var(--accent); color: #fff; font-size: 13px; font-weight: 700; cursor: pointer;
+  }
+  .panel button.main.off { background: #20242a; }
+  .panel .row { display: flex; gap: 8px; margin-top: 9px; }
+  .panel .row button, .panel .bm {
+    flex: 1; text-align: center; border: 1px solid var(--line); background: #faf9f7;
+    border-radius: 9px; padding: 8px 6px; font-size: 12px; cursor: grab;
+    color: var(--ink); text-decoration: none; user-select: none;
+  }
+  .panel .status { margin-top: 11px; padding-top: 10px; border-top: 1px dashed var(--line); color: var(--muted); font-size: 12px; }
+  .panel .status b { color: var(--accent); }
+
+  @media (max-width: 860px) {
+    .grid { grid-template-columns: 1fr; }
+    .nav-links { display: none; }
+    .panel { top: auto; bottom: 14px; right: 14px; width: 210px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="nav">
+  <div class="wrap nav-inner">
+    <span class="logo">拾光咖啡</span>
+    <span class="nav-links"><a href="#feature">产品系列</a><a href="#voice">顾客说</a><a href="#faq">常见问题</a></span>
+    <a class="btn" href="#feature">立即下单</a>
+  </div>
+</div>
+
+<header class="hero wrap">
+  <span class="badge">2026 秋季新品</span>
+  <h1>把秋天，装进一杯咖啡里</h1>
+  <p class="lead">桂花、烤栗与深烘豆的温柔相遇。每一杯都使用当日现磨咖啡豆，为你留住这个季节最舒服的温度。</p>
+  <div class="hero-actions">
+    <a class="btn btn-accent" href="#feature">查看完整菜单</a>
+    <a class="btn" href="#voice">预约到店品尝</a>
+  </div>
+  <div class="hero-visual"><p>今日推荐：桂花拿铁 · 微糖 · 热</p></div>
+  <div class="stats">
+    <div><strong>12 家</strong><span>城市直营门店</span></div>
+    <div><strong>48 小时</strong><span>新鲜烘焙直达</span></div>
+    <div><strong>4.9 分</strong><span>顾客平均评分</span></div>
+  </div>
+</header>
+
+<section class="section" id="feature">
+  <div class="wrap">
+    <h2>为不同时刻，准备不同风味</h2>
+    <p class="sub">从清晨第一口到深夜加班，总有一款适合你。</p>
+    <div class="grid">
+      <div class="card"><span class="num">01 / 清晨</span><h3>日出美式</h3><p>明亮果酸与坚果尾韵，醒神但不刺激，适合开始新的一天。</p></div>
+      <div class="card"><span class="num">02 / 午后</span><h3>桂花拿铁</h3><p>淡雅花香融合丝滑奶泡，甜度刚好，是下午三点的安慰剂。</p></div>
+      <div class="card"><span class="num">03 / 夜晚</span><h3>烤栗可可</h3><p>低咖啡因配方，温暖的可可与栗子香，陪你慢慢收尾。</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="voice">
+  <div class="wrap">
+    <h2>他们怎么说</h2>
+    <p class="sub">来自真实顾客的评价，每一条都来自门店反馈。</p>
+    <div class="quote"><p>“桂花拿铁真的有秋天的味道，喝完心情变好了。”</p><span>—— 林女士，上海静安店</span></div>
+    <div class="quote"><p>“包装很用心，外卖送到手还是热的，豆子香气很足。”</p><span>—— 陈先生，杭州湖滨店</span></div>
+    <div class="quote"><p>“店员会认真问口味偏好，这一点比连锁店舒服很多。”</p><span>—— 王女士，成都太古里店</span></div>
+  </div>
+</section>
+
+<section class="section" id="faq">
+  <div class="wrap">
+    <h2>常见问题</h2>
+    <p class="sub">下单、配送与会员相关问题都在这里。</p>
+    <details open><summary>支持哪些城市配送？</summary><p>目前支持北京、上海、杭州、成都与深圳的同城配送，其他城市可购买挂耳咖啡礼盒。</p></details>
+    <details><summary>咖啡豆可以单独购买吗？</summary><p>可以。门店与线上商城均提供 250g 装单品豆，烘焙日期会标注在包装背面。</p></details>
+    <details><summary>会员积分如何兑换？</summary><p>每消费 1 元累积 1 积分，满 300 积分可在小程序中兑换任意中杯饮品一杯。</p></details>
+  </div>
+</section>
+
+<footer><div class="wrap"><p>© 2026 拾光咖啡 · 这是一个用于演示「直接编辑网页文字」的页面，刷新即可还原。</p></div></footer>
+
+<!-- 演示控制面板 -->
+<div class="panel" id="demo-panel">
+  <h4>编辑文字 · 复刻版</h4>
+  <p class="tip">点击开启后，页面上的文字可直接原位修改。</p>
+  <button class="main off" id="toggle-edit">开启编辑文字</button>
+  <div class="row">
+    <button id="reset-demo" title="刷新页面恢复原始内容">还原演示</button>
+    <a class="bm" id="bm-link" href="#" title="拖到书签栏，可在任意网页使用">拖我到书签栏 ↗</a>
+  </div>
+  <div class="status" id="panel-status">当前状态：<b>未开启</b></div>
+</div>
+
+<script>
+function installEditor() {
+  if (window.__epReplica) { window.__epReplica.stop(); }
+  var state = {
+    active: true, seq: 0, original: {}, seen: {},
+    history: [{}], hIndex: 0, batch: null, batchTimer: null,
+    formatCount: 0, suppress: false, current: null,
+    selEl: null, lastRange: null, handlers: []
+  };
+  var INLINE = {SPAN:1,A:1,B:1,STRONG:1,I:1,EM:1,U:1,S:1,STRIKE:1,SMALL:1,CODE:1,BR:1,SUB:1,SUP:1,MARK:1,Q:1,TIME:1,ABBR:1};
+  var SKIP = {SCRIPT:1,STYLE:1,NOSCRIPT:1,TEXTAREA:1,INPUT:1,SELECT:1,SVG:1,CANVAS:1,IFRAME:1,VIDEO:1,AUDIO:1};
+  function on(t, type, fn, cap) { t.addEventListener(type, fn, cap); state.handlers.push([t, type, fn, cap]); }
+  function emit(active) { document.dispatchEvent(new CustomEvent('ep-replica-state', {detail:{active:active}})); }
+
+  var css = [
+    '[data-ep-id]{cursor:text;transition:outline-color .12s,background-color .12s}',
+    'body.ep-editing [data-ep-id]:hover{outline:1px dashed rgba(200,85,61,.65);outline-offset:2px;background-color:rgba(200,85,61,.045);border-radius:3px}',
+    'body.ep-editing [data-ep-id]:focus{outline:2px solid rgba(200,85,61,.9);outline-offset:2px;background-color:rgba(200,85,61,.055)}',
+    '#ep-history{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:2147483000;display:flex;align-items:center;gap:8px;background:#1f2328;color:#fff;border-radius:14px;padding:9px 12px;box-shadow:0 12px 36px rgba(0,0,0,.3);font:13px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif;white-space:nowrap}',
+    '#ep-history button{border:0;background:rgba(255,255,255,.1);color:#fff;border-radius:8px;padding:6px 11px;cursor:pointer;font:inherit}',
+    '#ep-history button:hover:not(:disabled){background:rgba(255,255,255,.22)}',
+    '#ep-history button:disabled{opacity:.35;cursor:default}',
+    '#ep-history .ep-drag{cursor:grab;color:#9ca3af;padding:0 5px;letter-spacing:1px;user-select:none}',
+    '#ep-history .ep-sep{width:1px;height:18px;background:rgba(255,255,255,.2)}',
+    '#ep-history .ep-count{color:#ffc9b8;font-weight:700}',
+    '#ep-history .ep-hint{color:#b6bcc4;font-size:12px}',
+    '#ep-format{position:fixed;z-index:2147483001;display:none;align-items:center;gap:4px;background:#fff;color:#20242a;border:1px solid #e5e7eb;border-radius:12px;padding:6px;box-shadow:0 10px 30px rgba(0,0,0,.18);font:12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif;white-space:nowrap}',
+    '#ep-format button{min-width:28px;height:28px;border:0;background:transparent;border-radius:7px;cursor:pointer;color:#20242a;font:inherit;font-weight:600}',
+    '#ep-format button:hover{background:#f3f4f6}',
+    '#ep-format .ep-size{min-width:44px;text-align:center;color:#6b7280;font-size:11px}',
+    '#ep-format input[type=color]{width:24px;height:24px;padding:0;border:0;background:transparent;cursor:pointer}',
+    '#ep-format .ep-sep{width:1px;height:18px;background:#e5e7eb;margin:0 2px}',
+    '#ep-reenter{position:fixed;right:20px;bottom:22px;z-index:2147483000;display:none;border:0;border-radius:999px;background:#20242a;color:#fff;padding:10px 16px;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.25);font:13px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}'
+  ].join('');
+  var styleEl = document.createElement('style');
+  styleEl.id = 'ep-replica-style';
+  styleEl.textContent = css;
+  document.head.appendChild(styleEl);
+
+  var hist = document.createElement('div');
+  hist.id = 'ep-history';
+  hist.innerHTML = '<span class="ep-drag" title="拖动工具栏">⠿</span><button data-act="undo" title="撤销">↶ 撤销</button><button data-act="redo" title="重做">↷ 重做</button><span class="ep-sep"></span><button data-act="done" title="完成编辑">✓ 完成</button><span class="ep-count">修改 0 处</span><span class="ep-hint">点击文字直接改 · 刷新页面可还原</span>';
+  document.body.appendChild(hist);
+
+  var fmt = document.createElement('div');
+  fmt.id = 'ep-format';
+  fmt.innerHTML = '<button data-fmt="small" title="减小字号">A−</button><span class="ep-size">字号</span><button data-fmt="large" title="增大字号">A＋</button><span class="ep-sep"></span><button data-fmt="bold" title="粗体"><b>B</b></button><button data-fmt="italic" title="斜体"><i>I</i></button><button data-fmt="underline" title="下划线"><u>U</u></button><button data-fmt="strike" title="删除线"><s>S</s></button><span class="ep-sep"></span><input type="color" data-color="fg" value="#20242a" title="文字颜色"><input type="color" data-color="bg" value="#ffe08a" title="背景颜色"><button data-fmt="clear" title="清除颜色">清除色</button><button data-fmt="restore" title="还原原始格式">还原</button>';
+  document.body.appendChild(fmt);
+
+  var reenter = document.createElement('button');
+  reenter.id = 'ep-reenter';
+  reenter.textContent = '✎ 继续编辑';
+  document.body.appendChild(reenter);
+  document.body.classList.add('ep-editing');
+
+  function candidate(el) {
+    var t = el.tagName;
+    if (SKIP[t]) return false;
+    if (el.closest('#ep-history,#ep-format,#ep-reenter,#demo-panel')) return false;
+    if (el.hasAttribute('contenteditable') || el.hasAttribute('data-ep-id')) return false;
+    var txt = '';
+    for (var n = el.firstChild; n; n = n.nextSibling) { if (n.nodeType === 3) txt += n.nodeValue; }
+    if (!txt.replace(/\s/g, '')) return false;
+    var kids = el.children;
+    for (var i = 0; i < kids.length; i++) { if (!INLINE[kids[i].tagName]) return false; }
+    return true;
+  }
+  function markEditable() {
+    var all = document.querySelectorAll('body *');
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (!candidate(el)) continue;
+      if (el.parentElement && el.parentElement.closest('[data-ep-id]')) continue;
+      var id = 'e' + (++state.seq);
+      el.setAttribute('data-ep-id', id);
+      el.setAttribute('contenteditable', 'true');
+      el.setAttribute('spellcheck', 'false');
+      state.original[id] = el.outerHTML;
+    }
+  }
+  function closestEdit(node) {
+    if (!node) return null;
+    if (node.nodeType === 3) node = node.parentElement;
+    return node && node.nodeType === 1 ? node.closest('[data-ep-id]') : null;
+  }
+  function getEl(id) { return document.querySelector('[data-ep-id="' + id + '"]'); }
+  function currentHTML(id) { var el = getEl(id); return el ? el.outerHTML : state.original[id]; }
+
+  function updateHist() {
+    var undoBtn = hist.querySelector('[data-act="undo"]');
+    var redoBtn = hist.querySelector('[data-act="redo"]');
+    undoBtn.disabled = state.hIndex === 0;
+    redoBtn.disabled = state.hIndex >= state.history.length - 1;
+    hist.querySelector('.ep-count').textContent = '修改 ' + (state.hIndex) + ' 处';
+  }
+  function pushHistory(id, html) {
+    state.history = state.history.slice(0, state.hIndex + 1);
+    var prev = state.history[state.hIndex], entry = {};
+    for (var k in prev) entry[k] = prev[k];
+    entry[id] = html;
+    state.history.push(entry);
+    state.hIndex = state.history.length - 1;
+    state.seen[id] = html;
+    updateHist();
+  }
+  function commitBatch() {
+    clearTimeout(state.batchTimer);
+    var b = state.batch;
+    state.batch = null;
+    if (b && b.before !== b.after && b.id) pushHistory(b.id, b.after);
+  }
+  function applyState(index) {
+    var target = state.history[index], ids = {};
+    for (var k in state.original) ids[k] = 1;
+    for (var h = 0; h < state.history.length; h++) { for (var k2 in state.history[h]) ids[k2] = 1; }
+    for (var id in ids) {
+      var el = getEl(id);
+      if (!el) continue;
+      var html = target[id] || state.original[id];
+      if (el.outerHTML !== html) el.outerHTML = html;
+    }
+    state.current = null;
+    state.selEl = null;
+    hideFmt();
+  }
+  function undo() { if (state.hIndex > 0) { commitBatch(); applyState(--state.hIndex); updateHist(); } }
+  function redo() { if (state.hIndex < state.history.length - 1) { commitBatch(); applyState(++state.hIndex); updateHist(); } }
+
+  function hideFmt() { fmt.style.display = 'none'; }
+  function saveRange() {
+    var s = window.getSelection();
+    if (s && s.rangeCount) { try { state.lastRange = s.getRangeAt(0).cloneRange(); } catch (e) {} }
+  }
+  function restoreRange() {
+    if (!state.lastRange) return;
+    try { var s = window.getSelection(); s.removeAllRanges(); s.addRange(state.lastRange); } catch (e) {}
+  }
+  function sizeLabel() {
+    var s = window.getSelection();
+    if (!s || !s.rangeCount) return '字号';
+    var r = s.getRangeAt(0);
+    var root = r.commonAncestorContainer;
+    var host = root && root.nodeType === 3 ? root.parentElement : root;
+    if (!host || !host.querySelectorAll) return '字号';
+    var sizes = {}, any = false;
+    var walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT, null);
+    var node = walker.nextNode();
+    while (node) {
+      if (node.nodeValue && node.nodeValue.replace(/\s/g, '')) {
+        try {
+          if (r.intersectsNode(node)) {
+            any = true;
+            var p = node.parentElement;
+            var v = Math.round(parseFloat(getComputedStyle(p).fontSize) || 16);
+            sizes[v] = 1;
+          }
+        } catch (e) {}
+      }
+      node = walker.nextNode();
+    }
+    var keys = Object.keys(sizes);
+    if (!any) return '字号';
+    return keys.length > 1 ? 'Mixed' : keys[0] + 'px';
+  }
+  function checkSelection(e) {
+    if (!state.active || state.suppress) return;
+    if (e && e.target && e.target.closest && e.target.closest('#ep-format,#ep-history,#demo-panel')) return;
+    var s = window.getSelection();
+    if (!s || !s.rangeCount || s.isCollapsed || !s.toString().trim()) { hideFmt(); return; }
+    var r = s.getRangeAt(0);
+    var el = closestEdit(r.commonAncestorContainer);
+    if (!el || !document.body.contains(el)) { hideFmt(); return; }
+    state.selEl = el;
+    saveRange();
+    var rect = r.getBoundingClientRect();
+    if (!rect || (!rect.width && !rect.height)) { hideFmt(); return; }
+    fmt.style.display = 'flex';
+    var w = fmt.offsetWidth, h = fmt.offsetHeight;
+    var left = Math.min(Math.max(8, rect.left + rect.width / 2 - w / 2), Math.max(8, window.innerWidth - w - 8));
+    var top = rect.top - h - 10;
+    if (top < 8) top = rect.bottom + 10;
+    fmt.style.left = left + 'px';
+    fmt.style.top = top + 'px';
+    fmt.querySelector('.ep-size').textContent = sizeLabel();
+  }
+  function applyFormat(fn) {
+    if (state.batch) commitBatch();
+    restoreRange();
+    var s = window.getSelection();
+    var el = (state.selEl && document.body.contains(state.selEl)) ? state.selEl : closestEdit(s && s.anchorNode);
+    if (!el) return;
+    var id = el.getAttribute('data-ep-id');
+    var before = el.outerHTML;
+    state.suppress = true;
+    try { fn(); } catch (err) { console.warn('ep-format:', err); }
+    state.suppress = false;
+    var after = el.outerHTML;
+    if (after !== before) { state.formatCount++; pushHistory(id, after); }
+    saveRange();
+    checkSelection();
+  }
+  function changeSize(delta) {
+    var s = window.getSelection();
+    if (!s || s.isCollapsed || !s.rangeCount) return;
+    var baseNode = s.anchorNode.nodeType === 3 ? s.anchorNode.parentElement : s.anchorNode;
+    if (!baseNode || !baseNode.nodeType) return;
+    var base = parseFloat(getComputedStyle(baseNode).fontSize) || 16;
+    var next = Math.max(10, Math.min(72, Math.round(base + delta)));
+    applyFormat(function () {
+      var sel = window.getSelection();
+      if (!sel || !sel.rangeCount) return;
+      var range = sel.getRangeAt(0);
+      var frag = range.extractContents();
+      var span = document.createElement('span');
+      span.style.fontSize = next + 'px';
+      span.appendChild(frag);
+      range.insertNode(span);
+      var nr = document.createRange();
+      nr.selectNodeContents(span);
+      sel.removeAllRanges();
+      sel.addRange(nr);
+    });
+  }
+  function clearColors() {
+    applyFormat(function () {
+      var s = window.getSelection();
+      if (!s || !s.rangeCount) return;
+      var r = s.getRangeAt(0), el = closestEdit(s.anchorNode);
+      if (!el) return;
+      var all = el.querySelectorAll('*');
+      for (var i = 0; i < all.length; i++) {
+        var n = all[i];
+        if (!r.intersectsNode(n)) continue;
+        if (n.style) { n.style.color = ''; n.style.backgroundColor = ''; }
+        if (n.hasAttribute('color')) n.removeAttribute('color');
+      }
+    });
+  }
+  function restoreOriginal() {
+    var s = window.getSelection();
+    if (!s || s.isCollapsed) return;
+    var el = closestEdit(s.anchorNode);
+    if (!el) return;
+    var plain = s.toString();
+    applyFormat(function () {
+      document.execCommand('removeFormat', false, null);
+      var sel = window.getSelection();
+      if (!sel || !sel.rangeCount) return;
+      var r = sel.getRangeAt(0);
+      r.deleteContents();
+      r.insertNode(document.createTextNode(plain));
+      r.collapse(false);
+    });
+  }
+
+  function onFocus(e) {
+    if (!state.active || state.suppress) return;
+    var el = closestEdit(e.target);
+    if (!el) return;
+    if (state.batch) commitBatch();
+    var id = el.getAttribute('data-ep-id');
+    if (state.seen[id] === undefined) state.seen[id] = el.outerHTML;
+    state.current = id;
+    state.batch = { id: id, before: el.outerHTML, after: el.outerHTML };
+  }
+  function onInput(e) {
+    if (!state.active || state.suppress) return;
+    var el = closestEdit(e.target);
+    if (!el) return;
+    var id = el.getAttribute('data-ep-id');
+    if (!state.batch || state.batch.id !== id) {
+      if (state.batch) commitBatch();
+      if (state.seen[id] === undefined) state.seen[id] = state.original[id];
+      state.batch = { id: id, before: state.seen[id], after: el.outerHTML };
+    }
+    state.batch.after = el.outerHTML;
+    clearTimeout(state.batchTimer);
+    state.batchTimer = setTimeout(commitBatch, 700);
+  }
+  function onClick(e) {
+    if (!state.active) return;
+    var t = e.target;
+    if (!t || !t.closest) return;
+    var a = t.closest('a,button');
+    if (a && a.closest('[data-ep-id]') && !e.altKey) { e.preventDefault(); }
+  }
+
+  on(document, 'focusin', onFocus, true);
+  on(document, 'input', onInput, true);
+  on(document, 'mouseup', checkSelection, true);
+  on(document, 'keyup', checkSelection, true);
+  on(window, 'scroll', hideFmt, true);
+  on(document, 'click', onClick, true);
+
+  on(hist, 'click', function (e) {
+    var b = e.target.closest ? e.target.closest('button[data-act]') : null;
+    if (!b) return;
+    var act = b.getAttribute('data-act');
+    if (act === 'undo') undo();
+    else if (act === 'redo') redo();
+    else if (act === 'done') finish();
+  });
+  on(fmt, 'mousedown', function (e) { if (e.target.tagName !== 'INPUT') saveRange(); });
+  on(fmt, 'click', function (e) {
+    var b = e.target.closest ? e.target.closest('button[data-fmt]') : null;
+    if (!b) return;
+    var f = b.getAttribute('data-fmt');
+    restoreRange();
+    if (f === 'small') changeSize(-2);
+    else if (f === 'large') changeSize(2);
+    else if (f === 'bold') applyFormat(function () { document.execCommand('bold', false, null); });
+    else if (f === 'italic') applyFormat(function () { document.execCommand('italic', false, null); });
+    else if (f === 'underline') applyFormat(function () { document.execCommand('underline', false, null); });
+    else if (f === 'strike') applyFormat(function () { document.execCommand('strikeThrough', false, null); });
+    else if (f === 'clear') clearColors();
+    else if (f === 'restore') restoreOriginal();
+  });
+  on(fmt, 'change', function (e) {
+    var input = e.target;
+    if (!input.getAttribute || !input.getAttribute('data-color')) return;
+    var v = input.value;
+    restoreRange();
+    applyFormat(function () {
+      document.execCommand('styleWithCSS', false, true);
+      document.execCommand(input.getAttribute('data-color') === 'fg' ? 'foreColor' : 'hiliteColor', false, v);
+    });
+  });
+  on(reenter, 'click', function () { reenterEdit(); });
+
+  var drag = hist.querySelector('.ep-drag'), dragging = false, ox = 0, oy = 0;
+  on(drag, 'mousedown', function (e) {
+    dragging = true;
+    var r = hist.getBoundingClientRect();
+    ox = e.clientX - r.left; oy = e.clientY - r.top;
+    hist.style.left = r.left + 'px'; hist.style.top = r.top + 'px';
+    hist.style.bottom = 'auto'; hist.style.transform = 'none';
+    e.preventDefault();
+  });
+  on(document, 'mousemove', function (e) {
+    if (!dragging) return;
+    hist.style.left = Math.min(Math.max(0, e.clientX - ox), window.innerWidth - hist.offsetWidth) + 'px';
+    hist.style.top = Math.min(Math.max(0, e.clientY - oy), window.innerHeight - hist.offsetHeight) + 'px';
+  });
+  on(document, 'mouseup', function () { dragging = false; });
+
+  function finish() {
+    if (state.batch) commitBatch();
+    hideFmt();
+    state.active = false;
+    document.body.classList.remove('ep-editing');
+    var els = document.querySelectorAll('[data-ep-id]');
+    for (var i = 0; i < els.length; i++) els[i].removeAttribute('contenteditable');
+    hist.style.display = 'none';
+    reenter.style.display = 'block';
+    emit(false);
+  }
+  function reenterEdit() {
+    state.active = true;
+    document.body.classList.add('ep-editing');
+    var els = document.querySelectorAll('[data-ep-id]');
+    for (var i = 0; i < els.length; i++) els[i].setAttribute('contenteditable', 'true');
+    hist.style.display = 'flex';
+    reenter.style.display = 'none';
+    emit(true);
+  }
+  function stop() {
+    clearTimeout(state.batchTimer);
+    for (var i = 0; i < state.handlers.length; i++) {
+      var h = state.handlers[i];
+      h[0].removeEventListener(h[1], h[2], h[3]);
+    }
+    var els = document.querySelectorAll('[data-ep-id]');
+    for (var j = 0; j < els.length; j++) { els[j].removeAttribute('contenteditable'); els[j].removeAttribute('data-ep-id'); }
+    document.body.classList.remove('ep-editing');
+    [styleEl, hist, fmt, reenter].forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
+    delete window.__epReplica;
+    emit(false);
+  }
+
+  markEditable();
+  updateHist();
+  window.__epReplica = {
+    stop: stop, finish: finish, reenter: reenterEdit,
+    undo: undo, redo: redo,
+    isActive: function () { return state.active; },
+    stats: function () { return { edits: state.hIndex, formats: state.formatCount }; }
+  };
+  emit(true);
+  return window.__epReplica;
+}
+
+(function () {
+  var toggle = document.getElementById('toggle-edit');
+  var status = document.getElementById('panel-status');
+  function sync(active) {
+    toggle.textContent = active ? '关闭编辑 · 完成' : '开启编辑文字';
+    toggle.classList.toggle('off', !active);
+    status.innerHTML = active ? '当前状态：<b>编辑中</b> · 点击文字即可输入' : '当前状态：<b>未开启</b>';
+  }
+  toggle.addEventListener('click', function () {
+    if (window.__epReplica) window.__epReplica.stop();
+    else installEditor();
+  });
+  document.getElementById('reset-demo').addEventListener('click', function () { location.reload(); });
+  document.addEventListener('ep-replica-state', function (e) { sync(e.detail.active); });
+  var code = '(' + installEditor.toString() + ')()';
+  document.getElementById('bm-link').href = 'javascript:' + code.replace(/\s+/g, ' ');
+})();
+</script>
+</body>
+</html>
