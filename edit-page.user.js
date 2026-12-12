@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         网页文字直接编辑 · Edit Page 复刻
 // @namespace    workbuddy.editpage
-// @version      1.4.0
-// @description  点击网页文字原位编辑、点图片可替换、点选移除干扰元素，支持视窗/整页截图、撤销重做、选区格式、完成后自动隐藏界面。Alt+Shift+E 开关。
+// @version      1.5.0
+// @description  点击网页文字原位编辑、点图片可替换、点选移除干扰元素，改动可保存成快照、下次打开页面一键导入；支持视窗/整页截图、撤销重做、选区格式。Alt+Shift+E 开关。
 // @author       WorkBuddy
 // @match        *://*/*
 // @run-at       document-end
@@ -23,6 +23,10 @@
   var HIDE_LAUNCHER_KEY = 'hide-launcher';
   var AUTO_HIDE_KEY = 'auto-hide-seconds';
   var AUTO_HIDE_DEFAULT = 5;
+  var SNAP_PREFIX = 'snap:';
+  var SNAP_INDEX_KEY = 'snap-index';
+  var SNAP_AUTO_KEY = 'snap-auto';
+  var SNAP_MAX_CHARS = 3000000;
   var INLINE = {
     SPAN: 1, A: 1, B: 1, STRONG: 1, I: 1, EM: 1, U: 1, S: 1, STRIKE: 1,
     SMALL: 1, CODE: 1, BR: 1, SUB: 1, SUP: 1, MARK: 1, Q: 1, TIME: 1,
@@ -46,10 +50,12 @@
     selEl: null, lastRange: null,
     uiHidden: false, unhideTimer: null, launcherHidden: false,
     autoHideSeconds: AUTO_HIDE_DEFAULT,
+    snapAuto: false, snapTip: true,
     handlers: [], observer: null, markTimer: null, drag: null,
     els: {
       launcher: null, hist: null, fmt: null, toast: null, settings: null, image: null,
-      removeHint: null, removeBar: null, shotMenu: null, shotLayer: null
+      removeHint: null, removeBar: null, shotMenu: null, shotLayer: null,
+      snap: null, snapPrompt: null
     }
   };
 
@@ -124,6 +130,7 @@
     'box-shadow:0 10px 30px rgba(0,0,0,.22);opacity:0;transform:translateY(6px);',
     'transition:opacity .2s,transform .2s;pointer-events:none;letter-spacing:normal}',
     '#ep-toast.show{opacity:1;transform:none}',
+    'body.ep-editing #ep-toast,body.ep-snap-tip #ep-toast{bottom:78px}',
 
     '#ep-settings{position:fixed;right:18px;bottom:76px;z-index:2147483001;display:none;width:238px;background:#fff;',
     'color:#20242a;border:1px solid #e5e7eb;border-radius:14px;padding:14px;box-shadow:0 14px 40px rgba(0,0,0,.18);',
@@ -139,6 +146,42 @@
     '#ep-settings .ep-set-actions button{flex:1;height:30px;border-radius:8px;border:1px solid #d1d5db;background:#fff;',
     'cursor:pointer;font:inherit;font-weight:600;margin:0;color:#20242a}',
     '#ep-settings .ep-set-actions button.primary{background:#1f2328;color:#fff;border-color:#1f2328}',
+
+    '#ep-snap{position:fixed;right:18px;bottom:76px;z-index:2147483001;display:none;width:266px;background:#fff;',
+    'color:#20242a;border:1px solid #e5e7eb;border-radius:14px;padding:14px;box-shadow:0 14px 40px rgba(0,0,0,.18);',
+    'font:12px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;letter-spacing:normal}',
+    '#ep-snap.show{display:block}',
+    '#ep-snap h5{margin:0 0 4px;font-size:13px;font-weight:700;line-height:1.4}',
+    '#ep-snap .ep-snp-sub{color:#6b7280;font-size:11px;line-height:1.5;margin:0 0 9px}',
+    '#ep-snap .ep-snp-now{margin:0 0 8px;color:#374151}',
+    '#ep-snap .ep-snp-now b{color:#111827;font-weight:700}',
+    '#ep-snap .ep-snp-actions{display:flex;gap:6px;margin:0 0 4px}',
+    '#ep-snap .ep-snp-actions button,#ep-snap .ep-snp-row button{height:30px;border-radius:8px;border:1px solid #d1d5db;',
+    'background:#fff;cursor:pointer;font:inherit;font-weight:600;margin:0;color:#20242a}',
+    '#ep-snap .ep-snp-actions button{flex:1}',
+    '#ep-snap button.primary{background:#1f2328;color:#fff;border-color:#1f2328}',
+    '#ep-snap button:disabled{opacity:.4;cursor:default}',
+    '#ep-snap .ep-snp-saved{border-top:1px solid #f0f1f3;margin:10px 0 0;padding-top:9px}',
+    '#ep-snap .ep-snp-meta{color:#6b7280;font-size:11px;line-height:1.5;margin:0 0 8px}',
+    '#ep-snap .ep-snp-row{display:flex;gap:6px}',
+    '#ep-snap .ep-snp-row button{flex:1;height:28px;font-size:11px;padding:0 6px}',
+    '#ep-snap .ep-snp-auto{display:flex;align-items:center;gap:6px;margin:10px 0 0;color:#374151;font-size:11px;cursor:pointer}',
+    '#ep-snap .ep-snp-auto input{margin:0;flex:0 0 auto}',
+    '#ep-snap .ep-snp-foot{margin:8px 0 0;color:#9ca3af;font-size:10px;line-height:1.5}',
+    '#ep-snap .ep-snp-foot button{border:0;background:transparent;color:#b91c1c;cursor:pointer;font:inherit;padding:0;',
+    'text-decoration:underline}',
+
+    '#ep-snap-prompt{position:fixed;left:18px;bottom:18px;z-index:2147483000;display:none;align-items:center;gap:8px;',
+    'max-width:340px;padding:9px 10px 9px 13px;border-radius:12px;background:#1f2328;color:#fff;',
+    'border:1px solid rgba(255,255,255,.14);box-shadow:0 12px 30px rgba(0,0,0,.22);',
+    'font:500 12px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;letter-spacing:normal}',
+    '#ep-snap-prompt.show{display:flex}',
+    '#ep-snap-prompt .ep-snp-txt{flex:1;min-width:0}',
+    '#ep-snap-prompt .ep-snp-txt b{font-weight:700}',
+    '#ep-snap-prompt .ep-snp-time{color:#9ca3af;font-weight:400}',
+    '#ep-snap-prompt button{border:0;border-radius:8px;padding:5px 11px;cursor:pointer;font:600 11px/1.3 inherit;margin:0}',
+    '#ep-snap-prompt button[data-snp="import"]{background:#fff;color:#1f2328}',
+    '#ep-snap-prompt button[data-snp="later"]{background:rgba(255,255,255,.16);color:#fff;padding:5px 9px}',
 
     'body.ep-editing [data-ep-img]{cursor:pointer}',
     'body.ep-editing [data-ep-img]:hover{outline:2px dashed rgba(200,85,61,.75);outline-offset:2px}',
@@ -222,7 +265,7 @@
     '#ep-shot-preview button.primary{background:#fff;color:#101319;border-color:#fff}',
     '#ep-shot-preview button.primary:hover{background:#e8eaed}',
 
-    'body.ep-ui-hidden #ep-launcher,body.ep-ui-hidden #ep-history,body.ep-ui-hidden #ep-format,body.ep-ui-hidden #ep-toast,body.ep-ui-hidden #ep-settings,body.ep-ui-hidden #ep-image,body.ep-ui-hidden #ep-remove-hint,body.ep-ui-hidden #ep-remove-bar,body.ep-ui-hidden #ep-shot-menu{display:none !important}',
+    'body.ep-ui-hidden #ep-launcher,body.ep-ui-hidden #ep-history,body.ep-ui-hidden #ep-format,body.ep-ui-hidden #ep-toast,body.ep-ui-hidden #ep-settings,body.ep-ui-hidden #ep-image,body.ep-ui-hidden #ep-remove-hint,body.ep-ui-hidden #ep-remove-bar,body.ep-ui-hidden #ep-shot-menu,body.ep-ui-hidden #ep-snap,body.ep-ui-hidden #ep-snap-prompt{display:none !important}',
     '#ep-launcher.ep-pref-hidden{display:none !important}',
     'body.ep-ui-hidden [data-ep-id]:hover,body.ep-ui-hidden [data-ep-id]:focus{outline:none !important;background-color:transparent !important;box-shadow:none !important}',
     'body.ep-ui-hidden [data-ep-img]:hover{outline:none !important}',
@@ -388,6 +431,7 @@
 
   function openSettings() {
     if (!S.els.settings) buildSettings();
+    closeSnapPanel();
     var panel = S.els.settings;
     var input = document.getElementById('ep-set-seconds');
     if (input) input.value = S.autoHideSeconds;
@@ -825,6 +869,502 @@
     toast('已恢复 ' + count + ' 个元素');
   }
 
+  /* ================= 保存 / 导入本页修改 ================= */
+
+  function pageKey() {
+    return location.origin + location.pathname + location.search;
+  }
+
+  function normText(s) {
+    return String(s || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function htmlText(html) {
+    try {
+      var tpl = document.createElement('template');
+      tpl.innerHTML = html || '';
+      return normText(tpl.content ? tpl.content.textContent : '');
+    } catch (e) { return ''; }
+  }
+
+  function tagOfHtml(html) {
+    var m = /^\s*<\s*([a-zA-Z][\w-]*)/.exec(html || '');
+    return m ? m[1].toLowerCase() : '';
+  }
+
+  function cleanHtml(html) {
+    try {
+      var tpl = document.createElement('template');
+      tpl.innerHTML = html || '';
+      var nodes = tpl.content.querySelectorAll('*');
+      for (var i = 0; i < nodes.length; i++) {
+        nodes[i].removeAttribute('data-ep-id');
+        nodes[i].removeAttribute('data-ep-img');
+        nodes[i].removeAttribute('contenteditable');
+        nodes[i].removeAttribute('spellcheck');
+      }
+      var box = document.createElement('div');
+      box.appendChild(tpl.content.cloneNode(true));
+      return box.innerHTML;
+    } catch (e) { return html; }
+  }
+
+  function withEditId(html, id) {
+    try {
+      var tpl = document.createElement('template');
+      tpl.innerHTML = html || '';
+      var el = tpl.content.firstElementChild;
+      if (!el) return html;
+      el.setAttribute('data-ep-id', id);
+      var box = document.createElement('div');
+      box.appendChild(tpl.content.cloneNode(true));
+      return box.innerHTML;
+    } catch (e) { return html; }
+  }
+
+  function fmtTime(ts) {
+    if (!ts) return '';
+    try {
+      var d = new Date(ts);
+      function p(n) { return (n < 10 ? '0' : '') + n; }
+      return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+    } catch (e) { return ''; }
+  }
+
+  function currentEntry() {
+    if (S.batch) commitBatch();
+    return S.history[S.hIndex] || {};
+  }
+
+  function origImageSrc(imgId) {
+    var raw = S.imgOriginal[imgId];
+    if (!raw) return '';
+    try {
+      var d = JSON.parse(raw);
+      return d && d.src ? String(d.src) : '';
+    } catch (e) { return ''; }
+  }
+
+  function collectSnapshot() {
+    var entry = currentEntry(), snap = {
+      v: 1, k: pageKey(), url: location.href, title: document.title,
+      at: Date.now(), edits: [], imgs: [], dels: [], count: 0
+    };
+    for (var key in entry) {
+      if (key.indexOf('del:') === 0) {
+        var rec = findRemoval(key.slice(4));
+        if (!rec || !rec.html) continue;
+        snap.dels.push({
+          p: rec.path, t: tagOfHtml(rec.html),
+          sig: htmlText(rec.html).slice(0, 80), html: cleanHtml(rec.html)
+        });
+        continue;
+      }
+      if (key.indexOf('img:') === 0) {
+        var imgId = key.slice(4);
+        var el = document.querySelector('[data-ep-img="' + imgId + '"]');
+        if (!el) continue;
+        snap.imgs.push({
+          p: nodePath(el), t: el.tagName.toLowerCase(),
+          sig: origImageSrc(imgId).slice(0, 260), snap: entry[key]
+        });
+        continue;
+      }
+      var node = getEl(key), html = entry[key];
+      if (!node || !html) continue;
+      snap.edits.push({
+        p: nodePath(node), t: node.tagName.toLowerCase(),
+        sig: htmlText(S.original[key] || '').slice(0, 80),
+        h: cleanHtml(html)
+      });
+    }
+    snap.count = snap.edits.length + snap.imgs.length + snap.dels.length;
+    return snap;
+  }
+
+  function readSnapIndex() {
+    var arr = load(SNAP_INDEX_KEY, []);
+    return Object.prototype.toString.call(arr) === '[object Array]' ? arr : [];
+  }
+
+  function writeSnapIndex(arr) {
+    arr.sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+    if (arr.length > 60) arr = arr.slice(0, 60);
+    store(SNAP_INDEX_KEY, arr);
+  }
+
+  function upsertSnapIndex(snap) {
+    var arr = readSnapIndex(), out = [];
+    for (var i = 0; i < arr.length; i++) {
+      if (arr[i] && arr[i].k !== snap.k) out.push(arr[i]);
+    }
+    out.unshift({ k: snap.k, url: snap.url, title: snap.title, at: snap.at, n: snap.count });
+    writeSnapIndex(out);
+  }
+
+  function savedSnapshot() {
+    var snap = load(SNAP_PREFIX + pageKey(), null);
+    if (!snap || typeof snap !== 'object' || !snap.count) return null;
+    return snap;
+  }
+
+  function saveSnapshot() {
+    var snap = collectSnapshot();
+    if (!snap.count) { toast('本页还没有改动，先改点文字或图片吧'); return null; }
+    var json;
+    try { json = JSON.stringify(snap); } catch (e) { toast('保存失败：数据无法序列化'); return null; }
+    if (json.length > SNAP_MAX_CHARS) {
+      toast('改动过大（约 ' + Math.round(json.length / 1024) + ' KB），超过单页上限，未保存');
+      return null;
+    }
+    store(SNAP_PREFIX + snap.k, snap);
+    upsertSnapIndex(snap);
+    toast('已保存 ' + snap.count + ' 处修改：下次打开这个页面可导入');
+    refreshSnapPanel();
+    return snap;
+  }
+
+  function removeSnapshot(key) {
+    store(SNAP_PREFIX + key, '');
+    var arr = readSnapIndex(), out = [];
+    for (var i = 0; i < arr.length; i++) {
+      if (arr[i] && arr[i].k !== key) out.push(arr[i]);
+    }
+    writeSnapIndex(out);
+  }
+
+  function quotePath(p) {
+    try { return p ? document.querySelector(p) : null; } catch (e) { return null; }
+  }
+
+  function textHit(el, sig) {
+    if (!sig) return true;
+    if (!el) return false;
+    var txt = normText(el.textContent);
+    if (!txt) return false;
+    if (txt.indexOf(sig) > -1) return true;
+    var probe = sig.slice(0, Math.min(24, Math.max(4, Math.floor(sig.length * 0.6))));
+    return !!probe && txt.indexOf(probe) > -1;
+  }
+
+  function findBySig(sig, tag) {
+    if (!sig) return null;
+    var list = document.querySelectorAll('[data-ep-id]');
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i];
+      if (tag && el.tagName.toLowerCase() !== tag) continue;
+      if (textHit(el, sig)) return el;
+    }
+    return null;
+  }
+
+  function resolveTarget(rec) {
+    var byPath = quotePath(rec.p);
+    var tagOk = !!(byPath && (!rec.t || byPath.tagName.toLowerCase() === rec.t));
+    if (tagOk && textHit(byPath, rec.sig)) return byPath;
+    var bySig = findBySig(rec.sig, rec.t);
+    if (bySig) return bySig;
+    if (tagOk && !rec.sig) return byPath;
+    return null;
+  }
+
+  function imgSrcHit(img, src) {
+    if (!img || !src) return false;
+    var cur = img.getAttribute('src') || '';
+    if (cur === src) return true;
+    return src.length > 40 && cur.indexOf(src.slice(0, 40)) === 0;
+  }
+
+  function resolveImageTarget(rec) {
+    var byPath = quotePath(rec.p), i;
+    if (byPath) {
+      if (byPath.tagName === 'IMG' && imgSrcHit(byPath, rec.sig)) return byPath;
+      if (byPath.tagName === 'PICTURE') {
+        var inner = byPath.querySelector('img');
+        if (inner && imgSrcHit(inner, rec.sig)) return byPath;
+      }
+    }
+    var imgs = document.querySelectorAll('img');
+    for (i = 0; i < imgs.length; i++) {
+      if (imgSrcHit(imgs[i], rec.sig)) {
+        var host = imgs[i].closest('picture');
+        return host && host.hasAttribute('data-ep-img') ? host : imgs[i];
+      }
+    }
+    return null;
+  }
+
+  function stripEditable() {
+    var marked = document.querySelectorAll('[data-ep-id]');
+    for (var i = 0; i < marked.length; i++) marked[i].removeAttribute('contenteditable');
+  }
+
+  function ensureBuilt() {
+    if (!S.built) {
+      buildToolbars();
+      bindEvents();
+      S.built = true;
+    }
+    if (!document.body) return;
+    markWithin(document.body);
+    markImages(document.body);
+    if (S.els.hist) S.els.hist.style.display = S.active ? 'flex' : 'none';
+    if (!S.active) stripEditable();
+  }
+
+  function commitEntry(entry) {
+    S.history = S.history.slice(0, S.hIndex + 1);
+    S.history.push(entry);
+    S.hIndex = S.history.length - 1;
+    updateHist();
+  }
+
+  function importSnapshot(snap) {
+    if (!snap || !snap.count) { toast('本页还没有保存的修改'); return { ok: 0, miss: 0 }; }
+    ensureBuilt();
+    if (S.batch) commitBatch();
+    var entry = {}, cur = S.history[S.hIndex] || {}, k;
+    for (k in cur) entry[k] = cur[k];
+
+    var ok = 0, miss = 0, i;
+    var edits = snap.edits || [], imgs = snap.imgs || [], dels = snap.dels || [];
+
+    for (i = 0; i < edits.length; i++) {
+      var rec = edits[i], el = resolveTarget(rec);
+      if (!el) { miss++; continue; }
+      var id = el.getAttribute('data-ep-id');
+      if (!id) {
+        id = 'e' + (++S.seq);
+        el.setAttribute('data-ep-id', id);
+        S.original[id] = el.outerHTML;
+      }
+      var html = withEditId(rec.h, id);
+      entry[id] = html;
+      if (el.outerHTML !== html) el.outerHTML = html;
+      ok++;
+    }
+
+    for (i = 0; i < imgs.length; i++) {
+      var irec = imgs[i], iel = resolveImageTarget(irec);
+      if (!iel) { miss++; continue; }
+      var iid = iel.getAttribute('data-ep-img');
+      if (!iid) {
+        iid = 'i' + (++S.imgSeq);
+        iel.setAttribute('data-ep-img', iid);
+        S.imgOriginal[iid] = snapshotImage(iel);
+      }
+      applyImageSnapshot(iel, irec.snap);
+      entry['img:' + iid] = irec.snap;
+      ok++;
+    }
+
+    for (i = 0; i < dels.length; i++) {
+      var drec = dels[i], victim = resolveTarget(drec);
+      if (!victim || !victim.parentNode || victim === document.body) { miss++; continue; }
+      var rid = ++S.removeSeq;
+      S.removals.push({
+        id: rid, html: victim.outerHTML, parent: victim.parentNode,
+        parentPath: nodePath(victim.parentNode), next: victim.nextSibling,
+        path: nodePath(victim), node: victim
+      });
+      victim.parentNode.removeChild(victim);
+      entry['del:' + rid] = 1;
+      ok++;
+    }
+
+    if (ok) commitEntry(entry);
+    refreshRemoveBar();
+
+    if (S.active) {
+      var marked = document.querySelectorAll('[data-ep-id]');
+      for (i = 0; i < marked.length; i++) {
+        marked[i].setAttribute('contenteditable', 'true');
+        marked[i].setAttribute('spellcheck', 'false');
+      }
+    }
+
+    hideSnapPrompt();
+    refreshSnapPanel();
+
+    if (ok) {
+      toast('已导入 ' + ok + ' 处修改' + (miss ? '，' + miss + ' 处未匹配到元素' : '') + ' · Ctrl+Z 可撤销');
+    } else {
+      toast('导入失败：' + miss + ' 处元素都匹配不上，页面可能已改版');
+    }
+    return { ok: ok, miss: miss };
+  }
+
+  function importSaved() {
+    var snap = savedSnapshot();
+    if (!snap) { toast('本页还没有保存过修改'); return; }
+    importSnapshot(snap);
+  }
+
+  function deleteSaved() {
+    var snap = savedSnapshot();
+    if (!snap) { toast('本页还没有保存过修改'); return; }
+    removeSnapshot(pageKey());
+    hideSnapPrompt();
+    refreshSnapPanel();
+    toast('已删除本页保存的修改');
+  }
+
+  function buildSnapPrompt() {
+    if (S.els.snapPrompt) return;
+    var d = document.createElement('div');
+    d.id = 'ep-snap-prompt';
+    d.setAttribute('data-ep-ui', '');
+    d.innerHTML =
+      '<span>💾</span>' +
+      '<span class="ep-snp-txt"></span>' +
+      '<button type="button" data-snp="import">导入</button>' +
+      '<button type="button" data-snp="later" title="这次先不导入">×</button>';
+    document.body.appendChild(d);
+    S.els.snapPrompt = d;
+    on(d, 'click', function (e) {
+      var b = e.target.closest ? e.target.closest('button[data-snp]') : null;
+      if (!b) return;
+      if (b.getAttribute('data-snp') === 'import') importSaved();
+      else hideSnapPrompt();
+    });
+  }
+
+  function showSnapPrompt(snap) {
+    if (!snap || !snap.count || S.uiHidden) { hideSnapPrompt(); return; }
+    buildSnapPrompt();
+    var t = S.els.snapPrompt.querySelector('.ep-snp-txt');
+    t.innerHTML = '此页有 <b></b> 处保存的修改<span class="ep-snp-time"></span>';
+    t.querySelector('b').textContent = snap.count;
+    t.querySelector('.ep-snp-time').textContent = snap.at ? ' · ' + fmtTime(snap.at) : '';
+    S.els.snapPrompt.classList.add('show');
+    document.body.classList.add('ep-snap-tip');
+  }
+
+  function hideSnapPrompt() {
+    if (S.els.snapPrompt) S.els.snapPrompt.classList.remove('show');
+    document.body.classList.remove('ep-snap-tip');
+  }
+
+  function buildSnapPanel() {
+    if (S.els.snap) return;
+    var p = document.createElement('div');
+    p.id = 'ep-snap';
+    p.setAttribute('data-ep-ui', '');
+    p.innerHTML =
+      '<h5>保存 / 导入本页修改</h5>' +
+      '<div class="ep-snp-sub">把当前改动存在本地，下次打开这个页面就能一键还原。</div>' +
+      '<div class="ep-snp-now">当前改动 <b class="ep-snp-count">0</b> 处</div>' +
+      '<div class="ep-snp-actions">' +
+      '<button type="button" class="primary" data-snp="save">保存快照</button>' +
+      '<button type="button" data-snp="import">导入已存</button>' +
+      '</div>' +
+      '<div class="ep-snp-saved">' +
+      '<div class="ep-snp-meta"></div>' +
+      '<div class="ep-snp-row">' +
+      '<button type="button" class="primary" data-snp="apply">导入</button>' +
+      '<button type="button" data-snp="delete">删除</button>' +
+      '<button type="button" data-snp="close">关闭</button>' +
+      '</div>' +
+      '</div>' +
+      '<label class="ep-snp-auto"><input type="checkbox" data-snp="auto"> 打开页面时自动导入</label>' +
+      '<div class="ep-snp-foot"></div>';
+    document.body.appendChild(p);
+    S.els.snap = p;
+
+    on(p, 'click', function (e) {
+      var act = e.target && e.target.getAttribute ? e.target.getAttribute('data-snp') : null;
+      if (!act && e.target.closest) {
+        var b = e.target.closest('button[data-snp]');
+        act = b ? b.getAttribute('data-snp') : null;
+      }
+      if (!act) return;
+      if (act === 'save') saveSnapshot();
+      else if (act === 'import' || act === 'apply') importSaved();
+      else if (act === 'delete') deleteSaved();
+      else if (act === 'wipe') {
+        if (window.confirm('清空所有页面保存的修改快照？此操作不可恢复。')) wipeAllSnapshots();
+      } else if (act === 'auto') return;
+      else closeSnapPanel();
+    });
+    on(p, 'change', function (e) {
+      var input = e.target;
+      if (!input || !input.getAttribute || input.getAttribute('data-snp') !== 'auto') return;
+      S.snapAuto = !!input.checked;
+      store(SNAP_AUTO_KEY, S.snapAuto);
+      toast(S.snapAuto ? '已开启：打开页面会自动导入保存的修改' : '已关闭自动导入');
+    });
+  }
+
+  function refreshSnapPanel() {
+    var p = S.els.snap;
+    if (!p) return;
+    var now = collectSnapshot();
+    var countEl = p.querySelector('.ep-snp-count');
+    if (countEl) countEl.textContent = now.count;
+    var saveBtn = p.querySelector('[data-snp="save"]');
+    if (saveBtn) saveBtn.disabled = now.count === 0;
+
+    var saved = savedSnapshot();
+    var meta = p.querySelector('.ep-snp-meta');
+    var applyBtn = p.querySelector('[data-snp="apply"]');
+    var delBtn = p.querySelector('[data-snp="delete"]');
+    var auto = p.querySelector('[data-snp="auto"]');
+    if (meta) {
+      meta.textContent = saved
+        ? '已保存 ' + saved.count + ' 处（' + fmtTime(saved.at) + '）'
+        : '本页还没有保存过修改';
+    }
+    if (applyBtn) applyBtn.disabled = !saved;
+    if (delBtn) delBtn.disabled = !saved;
+    if (auto) auto.checked = !!S.snapAuto;
+
+    var foot = p.querySelector('.ep-snp-foot');
+    if (foot) {
+      var total = readSnapIndex().length;
+      var others = total - (saved ? 1 : 0);
+      if (others > 0) {
+        foot.innerHTML = '其他页面还有 <b>' + others + '</b> 个快照 · <button type="button" data-snp="wipe">全部清空</button>';
+      } else {
+        foot.innerHTML = '快照只存在本机浏览器里，不会上传。';
+      }
+    }
+  }
+
+  function openSnapPanel() {
+    if (!S.els.snap) buildSnapPanel();
+    if (S.removing) setRemoving(false);
+    closeSettings();
+    var p = S.els.snap;
+    refreshSnapPanel();
+    p.classList.add('show');
+    var btn = S.els.launcher;
+    if (btn && getComputedStyle(btn).display !== 'none') {
+      var r = btn.getBoundingClientRect();
+      var left = Math.min(Math.max(8, r.right - p.offsetWidth), Math.max(8, window.innerWidth - p.offsetWidth - 8));
+      var top = r.top - p.offsetHeight - 10;
+      if (top < 8) top = Math.min(r.bottom + 10, window.innerHeight - p.offsetHeight - 8);
+      p.style.left = left + 'px';
+      p.style.top = top + 'px';
+      p.style.right = 'auto';
+      p.style.bottom = 'auto';
+    }
+  }
+
+  function closeSnapPanel() {
+    if (S.els.snap) S.els.snap.classList.remove('show');
+  }
+
+  function wipeAllSnapshots() {
+    var arr = readSnapIndex();
+    for (var i = 0; i < arr.length; i++) {
+      if (arr[i] && arr[i].k) store(SNAP_PREFIX + arr[i].k, '');
+    }
+    store(SNAP_INDEX_KEY, []);
+    hideSnapPrompt();
+    refreshSnapPanel();
+    toast('已清空全部 ' + arr.length + ' 个快照');
+  }
+
   /* ================= 截图 ================= */
 
   function wait(ms) {
@@ -1199,9 +1739,11 @@
       '<span class="ep-sep"></span>' +
       '<button data-act="remove" type="button" title="移除元素：点选干扰内容（Alt+Shift+R）">🗑 移除元素</button>' +
       '<span class="ep-sep"></span>' +
+      '<button data-act="save" type="button" title="保存本页修改，下次打开可导入（Alt+Shift+P）">💾 保存</button>' +
+      '<span class="ep-sep"></span>' +
       '<button data-act="done" type="button" title="完成编辑（Esc）">✓ 完成</button>' +
       '<span class="ep-count">修改 0 处</span>' +
-      '<span class="ep-hint">点击文字直接改 · 刷新页面可还原</span>';
+      '<span class="ep-hint">点击文字直接改 · 可保存修改，刷新后导入</span>';
     document.body.appendChild(hist);
     S.els.hist = hist;
 
@@ -1647,8 +2189,19 @@
         setRemoving(!S.removing);
         return;
       }
+      if (shortcut === 'p' || e.code === 'KeyP') {
+        e.preventDefault();
+        if (S.els.snap && S.els.snap.classList.contains('show')) closeSnapPanel();
+        else openSnapPanel();
+        return;
+      }
     }
     if (e.key === 'Escape' && !e.altKey) {
+      if (S.els.snap && S.els.snap.classList.contains('show')) {
+        e.preventDefault();
+        closeSnapPanel();
+        return;
+      }
       if (S.els.shotMenu && S.els.shotMenu.classList.contains('show')) {
         e.preventDefault();
         closeShotMenu();
@@ -1738,6 +2291,7 @@
       if (act === 'undo') undo();
       else if (act === 'redo') redo();
       else if (act === 'remove') setRemoving(!S.removing);
+      else if (act === 'save') openSnapPanel();
       else if (act === 'done') setActive(false);
     });
 
@@ -1829,11 +2383,12 @@
     if (S.active) {
       startObserver();
       if (S.els.hist) updateHist();
-      toast('编辑已开启：点击任意文字即可修改，刷新页面可还原');
+      toast('编辑已开启：点击任意文字即可修改，改完可点「💾 保存」留到下次');
     } else {
       stopObserver();
       closeSettings();
       closeImagePicker();
+      closeSnapPanel();
       if (S.autoHideSeconds > 0) {
         setUiHidden(true, S.autoHideSeconds * 1000);
       } else {
@@ -1864,7 +2419,8 @@
     document.body.classList.remove('ep-editing');
     document.body.classList.remove('ep-ui-hidden');
     var ids = ['ep-launcher', 'ep-history', 'ep-format', 'ep-toast', 'ep-settings', 'ep-image',
-      'ep-remove-hint', 'ep-remove-bar', 'ep-shot-menu', 'ep-shot-layer', 'ep-us-style'];
+      'ep-remove-hint', 'ep-remove-bar', 'ep-shot-menu', 'ep-shot-layer', 'ep-snap', 'ep-snap-prompt',
+      'ep-us-style'];
     for (var k = 0; k < ids.length; k++) {
       var n = document.getElementById(ids[k]);
       if (n && n.parentNode) n.parentNode.removeChild(n);
@@ -1886,6 +2442,8 @@
       if (S.els.shotLayer && !document.body.contains(S.els.shotLayer)) document.body.appendChild(S.els.shotLayer);
       if (S.els.removeHint && !document.body.contains(S.els.removeHint)) document.body.appendChild(S.els.removeHint);
       if (S.els.removeBar && !document.body.contains(S.els.removeBar)) document.body.appendChild(S.els.removeBar);
+      if (S.els.snap && !document.body.contains(S.els.snap)) document.body.appendChild(S.els.snap);
+      if (S.els.snapPrompt && !document.body.contains(S.els.snapPrompt)) document.body.appendChild(S.els.snapPrompt);
       if (S.built) {
         if (S.els.hist && !document.body.contains(S.els.hist)) document.body.appendChild(S.els.hist);
         if (S.els.fmt && !document.body.contains(S.els.fmt)) document.body.appendChild(S.els.fmt);
@@ -1902,6 +2460,7 @@
     }
     var savedAuto = parseInt(load(AUTO_HIDE_KEY, AUTO_HIDE_DEFAULT), 10);
     S.autoHideSeconds = isNaN(savedAuto) ? AUTO_HIDE_DEFAULT : Math.max(0, Math.min(300, savedAuto));
+    S.snapAuto = !!load(SNAP_AUTO_KEY, false);
     buildLauncher();
     applyLauncherPref();
     on(document, 'keydown', onKeyDown, true);
@@ -1925,7 +2484,26 @@
       if (S.els.launcher && S.els.launcher.contains(e.target)) return;
       closeShotMenu();
     }, true);
+    on(document, 'mousedown', function (e) {
+      var p = S.els.snap;
+      if (!p || !p.classList.contains('show')) return;
+      if (p.contains(e.target)) return;
+      if (S.els.launcher && S.els.launcher.contains(e.target)) return;
+      closeSnapPanel();
+    }, true);
     keepAlive();
+
+    var savedHere = savedSnapshot();
+    if (savedHere && savedHere.count) {
+      if (S.snapAuto) {
+        setTimeout(function () {
+          if (S.uiHidden || S.active) return;
+          importSnapshot(savedHere);
+        }, 700);
+      } else {
+        setTimeout(function () { showSnapPrompt(savedHere); }, 900);
+      }
+    }
 
     if (typeof GM_registerMenuCommand === 'function') {
       try {
@@ -1942,6 +2520,14 @@
         GM_registerMenuCommand('隐藏右下角悬浮按钮', function () { setLauncherHidden(true); });
         GM_registerMenuCommand('显示右下角悬浮按钮', function () { setLauncherHidden(false); });
         GM_registerMenuCommand('撤销上一次修改', function () { if (S.built) undo(); });
+        GM_registerMenuCommand('保存本页修改（快照）…（Alt+Shift+P）', openSnapPanel);
+        GM_registerMenuCommand('导入本页已保存的修改', importSaved);
+        GM_registerMenuCommand('删除本页保存的修改', deleteSaved);
+        GM_registerMenuCommand('打开页面时自动导入：开 / 关', function () {
+          S.snapAuto = !S.snapAuto;
+          store(SNAP_AUTO_KEY, S.snapAuto);
+          toast(S.snapAuto ? '已开启：打开页面会自动导入保存的修改' : '已关闭自动导入');
+        });
         GM_registerMenuCommand('退出并清理编辑状态', destroy);
       } catch (e) {}
     }
