@@ -1,6 +1,6 @@
 # edit-page-userscript
 
-一个 Tampermonkey（油猴）用户脚本，把任意网页当成文档来改：**直接改文字、换图片、删掉干扰元素，然后干净地截图**。
+一个 Tampermonkey（油猴）/脚本猫、用户脚本，把任意网页当成文档来改：**直接改文字、换图片、删掉干扰元素，然后干净地截图**。
 
 所有修改都只发生在当前标签页，**刷新页面即还原**，不会真的改动网站。
 
@@ -19,8 +19,8 @@
 
 ## 安装
 
-1. 给浏览器安装 [Tampermonkey](https://www.tampermonkey.net/) 扩展。
-2. 打开 [`edit-page.user.js`](./edit-page.user.js)，点 Tampermonkey 的「安装」；或新建脚本后把内容整段粘贴覆盖。
+1. 给浏览器安装 [Tampermonkey](https://www.tampermonkey.net/) 或者脚本猫扩展。
+2. 打开 [`edit-page.user.js`](./edit-page.user.js)，点 Tampermonkey /脚本猫的「安装」；或新建脚本后把内容整段粘贴覆盖。
 3. 刷新任意网页，右下角会出现「✎ 编辑文字」。
 
 也支持手动导入：Tampermonkey 面板 → 实用工具 → 从文件导入。
